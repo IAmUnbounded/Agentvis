@@ -3,14 +3,35 @@ let state = { sessions: [], roots: [], counts: {} };
 let stats = null;
 let selected = null;
 let sourceFilter = localStorage.getItem('ov-source') || 'all';
-let planConfig = (() => {
-  try { return { name: 'Max plan', monthlyCost: 100, ...JSON.parse(localStorage.getItem('ov-plan') || '{}') }; }
-  catch { return { name: 'Max plan', monthlyCost: 100 }; }
-})();
-
 const SOURCE_LABEL = { 'claude-code': 'Claude Code', codex: 'Codex', openclaw: 'OpenClaw', clawdbot: 'Clawdbot', moltbot: 'Moltbot', hermes: 'Hermes' };
 const sourceLabel = (s) => (s === 'all' ? 'Agents' : SOURCE_LABEL[s] || s);
 const sourceShort = { 'claude-code': 'Claude', codex: 'Codex', openclaw: 'OpenClaw', hermes: 'Hermes' };
+
+const PLAN_STORAGE_KEY = 'ov-plans';
+const DEFAULT_PLANS = {
+  'claude-code': { name: 'Claude plan', monthlyCost: 20 },
+  codex: { name: 'Codex plan', monthlyCost: 20 },
+};
+
+function loadPlanConfig() {
+  let savedPlans = {};
+  try { savedPlans = JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) || '{}').plans || {}; }
+  catch { /* use defaults */ }
+
+  const plans = {};
+  for (const source of new Set([...Object.keys(DEFAULT_PLANS), ...Object.keys(savedPlans)])) {
+    const fallback = DEFAULT_PLANS[source] || { name: `${sourceLabel(source)} plan`, monthlyCost: 0 };
+    const saved = savedPlans[source] || {};
+    const monthlyCost = Number(saved.monthlyCost ?? fallback.monthlyCost);
+    plans[source] = {
+      name: String(saved.name || fallback.name),
+      monthlyCost: Number.isFinite(monthlyCost) ? Math.max(0, monthlyCost) : fallback.monthlyCost,
+    };
+  }
+  return { plans };
+}
+
+let planConfig = loadPlanConfig();
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
@@ -259,8 +280,21 @@ function renderMain() {
 
 const statTile = (k, v, d) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
 
+function activePlanEntries() {
+  const activeSources = sourceFilter === 'all' ? Object.keys(state.counts) : [sourceFilter];
+  return activeSources
+    .map((source) => ({ source, ...(planConfig.plans[source] || {}) }))
+    .filter((plan) => Number(plan.monthlyCost) > 0);
+}
+
+function planLabelForWindow() {
+  const plans = activePlanEntries();
+  if (plans.length === 1) return plans[0].name || `${sourceLabel(plans[0].source)} plan`;
+  return plans.length > 1 ? 'combined plans' : 'plan';
+}
+
 function planSpendForWindow() {
-  const monthly = Math.max(0, Number(planConfig.monthlyCost) || 0);
+  const monthly = activePlanEntries().reduce((sum, plan) => sum + Math.max(0, Number(plan.monthlyCost) || 0), 0);
   const windowMonths = Math.max(1 / 30, stats.perDay.length / 30);
   return monthly * windowMonths;
 }
@@ -269,6 +303,7 @@ function renderCostIntelligence() {
   const host = $('#cost-intelligence');
   const cost = stats.cost;
   const planSpend = planSpendForWindow();
+  const planLabel = planLabelForWindow();
   const roi = planSpend ? cost.total / planSpend : null;
   const coverage = fmtPct(cost.coverage, 0);
   const rows = cost.bySource.filter((r) => r.pricedSessions > 0);
@@ -283,7 +318,7 @@ function renderCostIntelligence() {
       <div class="roi-card">
         <div class="roi-k">Return on plan</div>
         <div class="roi-v">${roi == null ? '—' : `${roi.toFixed(1)}×`}</div>
-        <p>You consumed <b>${fmtMoney(cost.total)}</b> of API-equivalent tokens on ${planSpend ? `<b>${fmtMoney(planSpend)} ${esc(planConfig.name || 'plan')}</b>` : 'an unconfigured plan'}${roi == null ? '.' : ` — <strong>${roi.toFixed(1)}× ROI</strong>.`}</p>
+        <p>You consumed <b>${fmtMoney(cost.total)}</b> of API-equivalent tokens on ${planSpend ? `<b>${fmtMoney(planSpend)} ${esc(planLabel)}</b>` : 'an unconfigured plan'}${roi == null ? '.' : ` — <strong>${roi.toFixed(1)}× ROI</strong>.`}</p>
         <span>${coverage} of sessions priced · ${fmtMoney(cost.perSession)} / session</span>
       </div>
       <div class="cost-breakdown">
@@ -322,19 +357,41 @@ function openCostSettings() {
     dialog.id = 'plan-dialog';
     document.body.appendChild(dialog);
   }
+  const planSources = [...new Set([
+    ...Object.keys(DEFAULT_PLANS),
+    ...Object.keys(state.counts),
+    ...(sourceFilter === 'all' ? [] : [sourceFilter]),
+  ])];
   dialog.innerHTML = `
     <form method="dialog" class="plan-form">
       <div><span class="form-eyebrow">Cost intelligence</span><h2>Plan setup</h2></div>
-      <label>Plan name<input name="name" value="${esc(planConfig.name || '')}" placeholder="Max plan" /></label>
-      <label>Monthly spend (USD)<input name="cost" type="number" min="0" step="0.01" value="${Number(planConfig.monthlyCost) || 0}" /></label>
-      <p>Spend is scaled to the selected reporting window. Set it to 0 to hide ROI.</p>
-      <div class="dialog-actions"><button value="cancel" class="micro-btn">Cancel</button><button value="save" class="micro-btn primary">Save plan</button></div>
+      <div class="plan-providers">
+        ${planSources.map((source) => {
+          const plan = planConfig.plans[source] || { name: `${sourceLabel(source)} plan`, monthlyCost: 0 };
+          return `<section class="plan-provider">
+            <div class="plan-provider-head"><strong>${esc(sourceLabel(source))}</strong><span>monthly</span></div>
+            <div class="plan-fields">
+              <label>Plan name<input name="name:${esc(source)}" value="${esc(plan.name)}" placeholder="${esc(sourceLabel(source))} plan" /></label>
+              <label>Spend (USD)<input name="cost:${esc(source)}" type="number" min="0" step="0.01" value="${Number(plan.monthlyCost) || 0}" /></label>
+            </div>
+          </section>`;
+        }).join('')}
+      </div>
+      <p>Each plan is included only when its agent source is present in the selected view. Spend is scaled to the reporting window; set a plan to 0 to exclude it.</p>
+      <div class="dialog-actions"><button value="cancel" class="micro-btn">Cancel</button><button value="save" class="micro-btn primary">Save plans</button></div>
     </form>`;
   dialog.addEventListener('close', () => {
     if (dialog.returnValue !== 'save') return;
     const data = new FormData(dialog.querySelector('form'));
-    planConfig = { name: String(data.get('name') || 'plan'), monthlyCost: Math.max(0, Number(data.get('cost')) || 0) };
-    localStorage.setItem('ov-plan', JSON.stringify(planConfig));
+    const plans = { ...planConfig.plans };
+    for (const source of planSources) {
+      plans[source] = {
+        name: String(data.get(`name:${source}`) || `${sourceLabel(source)} plan`),
+        monthlyCost: Math.max(0, Number(data.get(`cost:${source}`)) || 0),
+      };
+    }
+    planConfig = { plans };
+    localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(planConfig));
     renderCostIntelligence();
   }, { once: true });
   dialog.returnValue = '';
@@ -734,11 +791,12 @@ function wrappedSlides() {
   });
 
   const wrappedPlanSpend = planSpendForWindow();
+  const wrappedPlanLabel = planLabelForWindow();
   const wrappedRoi = wrappedPlanSpend ? stats.cost.total / wrappedPlanSpend : null;
   slides.push({
     kicker: 'the return', dur: 5600,
     html: `<div class="w-num">${wrappedRoi == null ? fmtMoney(stats.cost.total) : `${wrappedRoi.toFixed(1)}×`}<span class="unit">${wrappedRoi == null ? 'API-equivalent cost' : 'return on plan'}</span></div>
-           <div class="w-line">You consumed <b>${fmtMoney(stats.cost.total)}</b> of API-equivalent tokens${wrappedPlanSpend ? ` on <b>${fmtMoney(wrappedPlanSpend)} ${esc(planConfig.name || 'plan')}</b>` : ''}. <span class="hl">${fmtPct(stats.cost.coverage, 0)} pricing coverage.</span></div>`,
+           <div class="w-line">You consumed <b>${fmtMoney(stats.cost.total)}</b> of API-equivalent tokens${wrappedPlanSpend ? ` on <b>${fmtMoney(wrappedPlanSpend)} ${esc(wrappedPlanLabel)}</b>` : ''}. <span class="hl">${fmtPct(stats.cost.coverage, 0)} pricing coverage.</span></div>`,
   });
 
   if (r.peakHour) {

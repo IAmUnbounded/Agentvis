@@ -38,8 +38,8 @@ already stored on your machine.
 - Prices each recognized model with separate input, output, cache-read, and
   cache-write rates.
 - Shows API-equivalent cost per session, per edit, and per 100 changed lines.
-- Compares equivalent usage with an editable monthly plan cost: for example,
-  `$412 of API-equivalent usage / $100 plan = 4.1× ROI`.
+- Compares equivalent usage with editable per-agent plan costs: for example,
+  `$412 of API-equivalent usage / two $20 plans = 10.3× ROI`.
 - Reports pricing coverage and leaves unknown models visibly unpriced instead
   of silently guessing.
 
@@ -155,8 +155,10 @@ vendor-specific server tool charge, regional multiplier, long-context premium,
 or negotiated discount. A session with an unknown model remains unpriced and
 reduces the displayed coverage percentage.
 
-Your plan name and monthly spend are saved only in browser local storage. Plan
-spend is scaled to the selected reporting window.
+Plan names and monthly spend are saved per agent source only in browser local
+storage. Claude and Codex default to $20/month each, so the combined view uses
+$40/month while either filtered view uses $20/month. Plan spend is scaled to
+the selected reporting window.
 
 ## How impact and workflow signals are calculated
 
