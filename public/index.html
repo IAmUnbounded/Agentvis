@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Visualisation Dashboard — cross-agent intelligence</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>" />
+</head>
+<body>
+  <header>
+    <div class="wordmark">
+      <h1>visualisation</h1>
+      <span class="eyebrow">Dashboard</span>
+    </div>
+    <div id="seg" role="tablist" aria-label="Agent source"></div>
+    <div id="roots">scanning…</div>
+    <button id="wrapped-btn" class="hbtn" title="Your usage, as a story">✦ Wrapped</button>
+    <button id="refresh" class="hbtn" title="Rescan session files">↻ Refresh</button>
+  </header>
+  <div class="layout">
+    <nav id="tree" aria-label="Session spawn tree"></nav>
+    <main id="main"></main>
+  </div>
+  <div id="tooltip" role="presentation"></div>
+  <script src="app.js"></script>
+</body>
+</html>
