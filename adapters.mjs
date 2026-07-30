@@ -135,7 +135,7 @@ function parseGenericMessage(session, pending, obj) {
 
   if (role === 'assistant') {
     session.stats.messages++;
-    if (m.model) session.model = m.model;
+    if (m.model && m.model !== '<synthetic>') session.model = m.model;
     sumUsage(session.stats, m.usage);
     for (const b of blocksOf(m.content)) {
       const t = b.type ?? 'text';
