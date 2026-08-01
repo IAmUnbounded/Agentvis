@@ -4,6 +4,105 @@ export const EDIT_TOOLS = new Set([
   'edit', 'write', 'notebookedit', 'multiedit', 'str_replace_editor', 'apply_patch',
 ]);
 
+export function computeStatsFromEvents(events) {
+  const stats = {
+    toolCounts: {},
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCacheRead: 0,
+    tokensCacheWrite: 0,
+    messages: 0,
+    errors: 0,
+  };
+
+  for (const ev of events) {
+    if (ev.kind === 'user' || ev.kind === 'assistant') {
+      stats.messages++;
+    }
+    if (ev.kind === 'tool') {
+      const name = ev.tool?.name || 'tool';
+      stats.toolCounts[name] = (stats.toolCounts[name] || 0) + 1;
+      if (ev.tool?.isError) stats.errors++;
+    }
+    if (ev.usage) {
+      stats.tokensIn += ev.usage.tokensIn || 0;
+      stats.tokensOut += ev.usage.tokensOut || 0;
+      stats.tokensCacheRead += ev.usage.tokensCacheRead || 0;
+      stats.tokensCacheWrite += ev.usage.tokensCacheWrite || 0;
+    }
+  }
+  return stats;
+}
+
+export function filterSessionsByDate(sessions, { range, minutes, from, to } = {}) {
+  let fromTs = null;
+  let toTs = null;
+
+  if (range && range !== 'all' && range !== 'custom') {
+    const minsMap = { '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120 };
+    const m = minsMap[range] || (minutes ? Number(minutes) : null);
+    if (m) {
+      fromTs = Date.now() - m * 60_000;
+      toTs = Date.now();
+    }
+  } else if (minutes) {
+    fromTs = Date.now() - Number(minutes) * 60_000;
+    toTs = Date.now();
+  }
+
+  if (from) {
+    const parsedFrom = Date.parse(from);
+    if (!Number.isNaN(parsedFrom)) fromTs = parsedFrom;
+  }
+  if (to) {
+    const parsedTo = Date.parse(to);
+    if (!Number.isNaN(parsedTo)) toTs = parsedTo;
+  }
+
+  if (!fromTs && !toTs) return sessions;
+
+  const result = [];
+  for (const s of sessions) {
+    const sStart = s.startedAt ? Date.parse(s.startedAt) : null;
+    const sEnd = s.endedAt ? Date.parse(s.endedAt) : sStart;
+
+    if (fromTs && sEnd && sEnd < fromTs) continue;
+    if (toTs && sStart && sStart > toTs) continue;
+
+    if (s.events.length > 0) {
+      const matchingEvents = s.events.filter((ev) => {
+        if (!ev.ts) {
+          if (fromTs && sEnd && sEnd < fromTs) return false;
+          if (toTs && sStart && sStart > toTs) return false;
+          return true;
+        }
+        const t = Date.parse(ev.ts);
+        if (Number.isNaN(t)) return true;
+        if (fromTs && t < fromTs) return false;
+        if (toTs && t > toTs) return false;
+        return true;
+      });
+
+      if (!matchingEvents.length) continue;
+
+      const filteredStats = computeStatsFromEvents(matchingEvents);
+      const startTs = matchingEvents.find((e) => e.ts)?.ts || s.startedAt;
+      const endTs = [...matchingEvents].reverse().find((e) => e.ts)?.ts || s.endedAt;
+
+      result.push({
+        ...s,
+        startedAt: startTs,
+        endedAt: endTs,
+        events: matchingEvents,
+        stats: filteredStats,
+      });
+    } else {
+      result.push(s);
+    }
+  }
+  return result;
+}
+
 const CORRECTION_RE = /(?:^|\b)(?:no[,—:]?|nope|wrong|incorrect|not what i|that(?:'s| is) not|you (?:missed|ignored|changed)|actually[,—:]?|instead[,—:]?|stop[,—:]?|undo|revert|go back|don(?:'t| not)|i said|please fix that)(?:\b|$)/i;
 
 export const dayKey = (ts) => {

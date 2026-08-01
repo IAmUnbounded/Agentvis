@@ -60,6 +60,16 @@ function sumUsage(stats, usage) {
   stats.tokensCacheWrite += cacheWrite;
 }
 
+export function extractUsage(usage) {
+  if (!usage || typeof usage !== 'object') return null;
+  const cacheRead = usage.cacheRead ?? usage.cache_read_input_tokens ?? 0;
+  const cacheWrite = usage.cacheWrite ?? usage.cache_creation_input_tokens ?? 0;
+  const tokensIn = (usage.input ?? usage.input_tokens ?? 0) + cacheRead + cacheWrite;
+  const tokensOut = usage.output ?? usage.output_tokens ?? 0;
+  if (!tokensIn && !tokensOut && !cacheRead && !cacheWrite) return null;
+  return { tokensIn, tokensOut, tokensCacheRead: cacheRead, tokensCacheWrite: cacheWrite };
+}
+
 function jsonLines(file) {
   let raw;
   try { raw = fs.readFileSync(file, 'utf8'); } catch { return []; }
@@ -137,12 +147,24 @@ function parseGenericMessage(session, pending, obj) {
     session.stats.messages++;
     if (m.model) session.model = m.model;
     sumUsage(session.stats, m.usage);
+    const usage = extractUsage(m.usage);
+    let usageAssigned = false;
     for (const b of blocksOf(m.content)) {
       const t = b.type ?? 'text';
-      if (t === 'thinking' || t === 'redacted_thinking') session.events.push({ kind: 'thinking', ts, text: b.thinking ?? b.text ?? '' });
-      else if (t === 'text') { if (b.text) session.events.push({ kind: 'assistant', ts, text: b.text }); }
-      else if (t === 'toolCall' || t === 'tool_use' || t === 'toolUse')
-        addToolCall(session, pending, ts, { id: b.id ?? b.toolCallId, name: b.name ?? b.toolName ?? 'tool', args: b.arguments ?? b.input });
+      if (t === 'thinking' || t === 'redacted_thinking') {
+        const ev = { kind: 'thinking', ts, text: b.thinking ?? b.text ?? '' };
+        if (usage && !usageAssigned) { ev.usage = usage; usageAssigned = true; }
+        session.events.push(ev);
+      } else if (t === 'text') {
+        if (b.text) {
+          const ev = { kind: 'assistant', ts, text: b.text };
+          if (usage && !usageAssigned) { ev.usage = usage; usageAssigned = true; }
+          session.events.push(ev);
+        }
+      } else if (t === 'toolCall' || t === 'tool_use' || t === 'toolUse') {
+        const ev = addToolCall(session, pending, ts, { id: b.id ?? b.toolCallId, name: b.name ?? b.toolName ?? 'tool', args: b.arguments ?? b.input });
+        if (usage && !usageAssigned) { ev.usage = usage; usageAssigned = true; }
+      }
     }
   } else if (role === 'toolResult' || role === 'tool') {
     attachResult(session, pending, m.toolCallId ?? m.tool_call_id ?? m.id, textOf(m.content ?? m.output ?? m.result ?? ''), m.isError ?? m.is_error, ts);
@@ -299,6 +321,7 @@ function parseCodexFile(file) {
   const m = /rollout-.*?([0-9a-f-]{36})\.jsonl$/i.exec(path.basename(file));
   if (m) session.id = m[1];
   const pending = new Map();
+  let lastCodexTokens = { in: 0, out: 0, cacheRead: 0 };
 
   for (const obj of jsonLines(file)) {
     const ts = obj.timestamp ?? null;
@@ -323,9 +346,30 @@ function parseCodexFile(file) {
     if (obj.type === 'event_msg') {
       if (type === 'token_count' && p.info?.total_token_usage) {
         const u = p.info.total_token_usage;
-        session.stats.tokensIn = u.input_tokens ?? 0;
-        session.stats.tokensOut = u.output_tokens ?? 0;
-        session.stats.tokensCacheRead = u.cached_input_tokens ?? 0;
+        const curIn = u.input_tokens ?? 0;
+        const curOut = u.output_tokens ?? 0;
+        const curCacheRead = u.cached_input_tokens ?? 0;
+
+        const deltaIn = Math.max(0, curIn - lastCodexTokens.in);
+        const deltaOut = Math.max(0, curOut - lastCodexTokens.out);
+        const deltaCacheRead = Math.max(0, curCacheRead - lastCodexTokens.cacheRead);
+
+        lastCodexTokens.in = Math.max(lastCodexTokens.in, curIn);
+        lastCodexTokens.out = Math.max(lastCodexTokens.out, curOut);
+        lastCodexTokens.cacheRead = Math.max(lastCodexTokens.cacheRead, curCacheRead);
+
+        session.stats.tokensIn = curIn;
+        session.stats.tokensOut = curOut;
+        session.stats.tokensCacheRead = curCacheRead;
+
+        if (deltaIn || deltaOut || deltaCacheRead) {
+          session.events.push({
+            kind: 'meta',
+            ts,
+            text: 'token_count',
+            usage: { tokensIn: deltaIn, tokensOut: deltaOut, tokensCacheRead: deltaCacheRead, tokensCacheWrite: 0 },
+          });
+        }
       }
       continue; // messages/tool activity are taken from response_item lines
     }
@@ -383,11 +427,29 @@ function hermesAdapter() {
   };
 }
 
+// ── Antigravity (~/.antigravity/sessions or ANTIGRAVITY_HOME) ───────────────
+function antigravityAdapter() {
+  const root = process.env.ANTIGRAVITY_HOME
+    ? path.join(process.env.ANTIGRAVITY_HOME, 'sessions')
+    : path.join(os.homedir(), '.antigravity', 'sessions');
+  return {
+    source: 'antigravity',
+    findFiles() {
+      const found = [];
+      if (fs.existsSync(root)) {
+        for (const f of walkJsonl(root, 4)) found.push({ file: f, agent: 'antigravity' });
+      }
+      return found;
+    },
+    parseFile: ({ file, agent }) => parseClaudeCodeFile(file, agent),
+  };
+}
+
 export function makeAdapters({ explicitDir = null, sources = null } = {}) {
   // An explicit --dir points at an OpenClaw-layout state dir and disables the
   // other sources so demos/exports aren't mixed with local history.
   const all = explicitDir
     ? [openclawAdapter(explicitDir)]
-    : [openclawAdapter(null), claudeCodeAdapter(), codexAdapter(), hermesAdapter()];
+    : [openclawAdapter(null), claudeCodeAdapter(), codexAdapter(), hermesAdapter(), antigravityAdapter()];
   return sources ? all.filter((a) => sources.includes(a.source)) : all;
 }
