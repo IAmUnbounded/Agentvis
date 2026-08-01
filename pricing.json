@@ -4,6 +4,69 @@
   "unit": "per 1M tokens",
   "models": [
     {
+      "id": "kimi-k3",
+      "label": "Moonshot Kimi K3",
+      "pattern": "^(?:moonshot/)?kimi-k3(?:-|$)",
+      "input": 0.6,
+      "cacheWrite": 0.6,
+      "cacheRead": 0.15,
+      "output": 2.4
+    },
+    {
+      "id": "minimax-m2.5",
+      "label": "MiniMax M2.5",
+      "pattern": "^(?:minimaxai/)?minimax-m2\\.5(?:-|$)",
+      "input": 0.3,
+      "cacheWrite": 0.3,
+      "cacheRead": 0.08,
+      "output": 1.2
+    },
+    {
+      "id": "deepseek-v3",
+      "label": "DeepSeek V3 / V3.2",
+      "pattern": "^(?:deepseek-ai/)?deepseek-(?:v3|r1)(?:\\.[0-9]+)?(?:-|$)",
+      "input": 0.27,
+      "cacheWrite": 0.27,
+      "cacheRead": 0.07,
+      "output": 1.1
+    },
+    {
+      "id": "claude-3.7-sonnet",
+      "label": "Claude 3.7 / 3.5 Sonnet",
+      "pattern": "^claude-3-(?:7|5)-sonnet(?:-|$)",
+      "input": 3.0,
+      "cacheWrite": 3.75,
+      "cacheRead": 0.3,
+      "output": 15.0
+    },
+    {
+      "id": "claude-3-opus",
+      "label": "Claude 3 Opus",
+      "pattern": "^claude-3-opus(?:-|$)",
+      "input": 15.0,
+      "cacheWrite": 18.75,
+      "cacheRead": 1.5,
+      "output": 75.0
+    },
+    {
+      "id": "claude-3-haiku",
+      "label": "Claude 3 / 3.5 Haiku",
+      "pattern": "^claude-3-(?:5-)?haiku(?:-|$)",
+      "input": 0.25,
+      "cacheWrite": 0.3,
+      "cacheRead": 0.03,
+      "output": 1.25
+    },
+    {
+      "id": "synthetic-default",
+      "label": "Synthetic / Default",
+      "pattern": "^(?:<synthetic>|unknown|default)?$",
+      "input": 3.0,
+      "cacheWrite": 3.75,
+      "cacheRead": 0.3,
+      "output": 15.0
+    },
+    {
       "id": "gemini-3.6-flash-high",
       "label": "Gemini 3.6 Flash High",
       "pattern": "^gemini-3\\.6-flash(?:-high)?(?:-|$)",
