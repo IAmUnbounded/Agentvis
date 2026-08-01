@@ -125,15 +125,22 @@ function renderDateSeg() {
     const isActive = r === rangeFilter;
     b.classList.toggle('active', isActive);
     b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    if (r === 'custom') {
+      if (rangeFilter === 'custom' && customFrom && customTo) {
+        const fStr = new Date(customFrom).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const tStr = new Date(customTo).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        b.textContent = `Custom 📅 (${fStr}–${tStr})`;
+      } else {
+        b.textContent = 'Custom 📅';
+      }
+    }
   }
   const popover = $('#custom-date-popover');
-  if (popover) {
-    if (rangeFilter === 'custom') {
-      const fromInput = $('#date-from');
-      const toInput = $('#date-to');
-      if (fromInput && customFrom) fromInput.value = customFrom;
-      if (toInput && customTo) toInput.value = customTo;
-    }
+  if (popover && rangeFilter === 'custom') {
+    const fromInput = $('#date-from');
+    const toInput = $('#date-to');
+    if (fromInput && customFrom) fromInput.value = customFrom;
+    if (toInput && customTo) toInput.value = customTo;
   }
 }
 
@@ -968,6 +975,7 @@ function animateCounts(scope) {
 function initDateFilters() {
   const dateSeg = $('#date-seg');
   const popover = $('#custom-date-popover');
+  const customBtn = $('#custom-date-btn');
   if (!dateSeg) return;
 
   for (const b of dateSeg.querySelectorAll('.date-tab')) {
@@ -975,7 +983,15 @@ function initDateFilters() {
       const r = b.dataset.range;
       if (r === 'custom') {
         e.stopPropagation();
-        popover?.classList.toggle('hidden');
+        if (popover) {
+          const isHidden = popover.classList.contains('hidden');
+          if (isHidden && customBtn) {
+            const rect = customBtn.getBoundingClientRect();
+            popover.style.left = `${Math.max(10, rect.left)}px`;
+            popover.style.top = `${rect.bottom + 6}px`;
+          }
+          popover.classList.toggle('hidden');
+        }
         return;
       }
       popover?.classList.add('hidden');

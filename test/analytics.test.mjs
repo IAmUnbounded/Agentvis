@@ -118,6 +118,59 @@ test('unknown models stay explicitly unpriced', () => {
   assert.equal(stats.cost.sessions[0].apiCost, null);
 });
 
+test('filterSessionsByDate filters events per-session and recomputes stats', () => {
+  const now = Date.now();
+  const sessionWithEvents = makeSession({
+    id: 'multi-event-session',
+    startedAt: new Date(now - 120 * 60_000).toISOString(),
+    endedAt: new Date(now - 2 * 60_000).toISOString(),
+    events: [
+      {
+        kind: 'user',
+        ts: new Date(now - 100 * 60_000).toISOString(),
+        text: 'Old request',
+      },
+      {
+        kind: 'assistant',
+        ts: new Date(now - 99 * 60_000).toISOString(),
+        text: 'Old response',
+        usage: { tokensIn: 50_000, tokensOut: 1_000, tokensCacheRead: 10_000, tokensCacheWrite: 0 },
+      },
+      tool('Edit', { file_path: 'src/old.js', old_string: 'a', new_string: 'b' }, new Date(now - 98 * 60_000).toISOString()),
+      {
+        kind: 'user',
+        ts: new Date(now - 3 * 60_000).toISOString(),
+        text: 'Recent request',
+      },
+      {
+        kind: 'assistant',
+        ts: new Date(now - 2 * 60_000).toISOString(),
+        text: 'Recent response',
+        usage: { tokensIn: 5_000, tokensOut: 500, tokensCacheRead: 1_000, tokensCacheWrite: 0 },
+      },
+      tool('Edit', { file_path: 'src/recent.js', old_string: 'x', new_string: 'y' }, new Date(now - 2 * 60_000).toISOString()),
+    ],
+  });
+
+  const res5m = filterSessionsByDate([sessionWithEvents], { range: '5m' });
+  assert.equal(res5m.length, 1);
+  const filtered = res5m[0];
+  assert.equal(filtered.events.length, 3);
+  assert.equal(filtered.stats.tokensIn, 5_000);
+  assert.equal(filtered.stats.tokensOut, 500);
+  assert.equal(filtered.stats.tokensCacheRead, 1_000);
+  assert.equal(filtered.stats.messages, 2);
+  assert.equal(filtered.stats.toolCounts['Edit'], 1);
+
+  const res15m = filterSessionsByDate([sessionWithEvents], { range: '15m' });
+  assert.equal(res15m.length, 1);
+  assert.equal(res15m[0].events.length, 3);
+
+  const resAll = filterSessionsByDate([sessionWithEvents], { range: 'all' });
+  assert.equal(resAll.length, 1);
+  assert.equal(resAll[0].events.length, 6);
+});
+
 test('filterSessionsByDate filters sessions correctly', () => {
   const now = Date.now();
   const s1 = makeSession({ id: 's1', startedAt: new Date(now - 10 * 60_000).toISOString(), endedAt: new Date(now - 9 * 60_000).toISOString() });
