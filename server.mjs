@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeAdapters } from './adapters.mjs';
-import { buildStats, sessionSummary } from './analytics.mjs';
+import { buildStats, sessionSummary, filterSessionsByDate } from './analytics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -105,10 +105,15 @@ const server = http.createServer((req, res) => {
   try {
     if (url.pathname === '/api/state') {
       const src = url.searchParams.get('source');
+      const range = url.searchParams.get('range');
+      const minutes = url.searchParams.get('minutes');
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
       const { roots, sessions } = buildState();
+      const dateFiltered = filterSessionsByDate(sessions, { range, minutes, from, to });
       const counts = {};
-      for (const s of sessions) counts[s.source] = (counts[s.source] || 0) + 1;
-      const filtered = src && src !== 'all' ? sessions.filter((s) => s.source === src) : sessions;
+      for (const s of dateFiltered) counts[s.source] = (counts[s.source] || 0) + 1;
+      const filtered = src && src !== 'all' ? dateFiltered.filter((s) => s.source === src) : dateFiltered;
       return json(res, {
         roots,
         counts,
@@ -118,7 +123,12 @@ const server = http.createServer((req, res) => {
     }
     if (url.pathname === '/api/stats') {
       const src = url.searchParams.get('source');
+      const range = url.searchParams.get('range');
+      const minutes = url.searchParams.get('minutes');
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
       let { sessions } = buildState();
+      sessions = filterSessionsByDate(sessions, { range, minutes, from, to });
       if (src && src !== 'all') sessions = sessions.filter((s) => s.source === src);
       return json(res, buildStats(sessions, { days, pricing }));
     }

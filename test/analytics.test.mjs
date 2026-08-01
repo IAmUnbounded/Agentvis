@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildStats, extractEditOperations, parsePatch, priceSession } from '../analytics.mjs';
+import { buildStats, extractEditOperations, filterSessionsByDate, parsePatch, priceSession } from '../analytics.mjs';
 
 const pricing = JSON.parse(fs.readFileSync(new URL('../pricing.json', import.meta.url), 'utf8'));
 
@@ -116,4 +116,24 @@ test('unknown models stay explicitly unpriced', () => {
   assert.equal(stats.cost.pricedSessions, 0);
   assert.equal(stats.cost.unpricedSessions, 1);
   assert.equal(stats.cost.sessions[0].apiCost, null);
+});
+
+test('filterSessionsByDate filters sessions correctly', () => {
+  const now = Date.now();
+  const s1 = makeSession({ id: 's1', startedAt: new Date(now - 10 * 60_000).toISOString(), endedAt: new Date(now - 9 * 60_000).toISOString() });
+  const s2 = makeSession({ id: 's2', startedAt: new Date(now - 45 * 60_000).toISOString(), endedAt: new Date(now - 44 * 60_000).toISOString() });
+  const s3 = makeSession({ id: 's3', startedAt: new Date(now - 120 * 60_000).toISOString(), endedAt: new Date(now - 119 * 60_000).toISOString() });
+
+  const res15m = filterSessionsByDate([s1, s2, s3], { range: '15m' });
+  assert.equal(res15m.length, 1);
+  assert.equal(res15m[0].id, 's1');
+
+  const res1h = filterSessionsByDate([s1, s2, s3], { range: '1h' });
+  assert.equal(res1h.length, 2);
+
+  const resCustom = filterSessionsByDate([s1, s2, s3], {
+    from: new Date(now - 50 * 60_000).toISOString(),
+    to: new Date(now - 5 * 60_000).toISOString(),
+  });
+  assert.equal(resCustom.length, 2);
 });

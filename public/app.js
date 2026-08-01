@@ -3,6 +3,9 @@ let state = { sessions: [], roots: [], counts: {} };
 let stats = null;
 let selected = null;
 let sourceFilter = localStorage.getItem('ov-source') || 'all';
+let rangeFilter = localStorage.getItem('ov-range') || 'all';
+let customFrom = localStorage.getItem('ov-from') || '';
+let customTo = localStorage.getItem('ov-to') || '';
 const SOURCE_LABEL = { 'claude-code': 'Claude Code', codex: 'Codex', openclaw: 'OpenClaw', clawdbot: 'Clawdbot', moltbot: 'Moltbot', hermes: 'Hermes' };
 const sourceLabel = (s) => (s === 'all' ? 'Agents' : SOURCE_LABEL[s] || s);
 const sourceShort = { 'claude-code': 'Claude', codex: 'Codex', openclaw: 'OpenClaw', hermes: 'Hermes' };
@@ -67,7 +70,14 @@ const DOW_FULL = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', '
 // ── data loading ─────────────────────────────────────────────────
 let lastFingerprint = '';
 async function loadState(force = false) {
-  const q = sourceFilter !== 'all' ? `?source=${encodeURIComponent(sourceFilter)}` : '';
+  const params = new URLSearchParams();
+  if (sourceFilter !== 'all') params.set('source', sourceFilter);
+  if (rangeFilter !== 'all') params.set('range', rangeFilter);
+  if (rangeFilter === 'custom') {
+    if (customFrom) params.set('from', new Date(customFrom).toISOString());
+    if (customTo) params.set('to', new Date(customTo).toISOString());
+  }
+  const q = params.toString() ? `?${params.toString()}` : '';
   const [stateRes, statsRes] = await Promise.all([fetch(`/api/state${q}`), fetch(`/api/stats${q}`)]);
   state = await stateRes.json();
   stats = await statsRes.json();
@@ -75,15 +85,16 @@ async function loadState(force = false) {
     ? state.roots.join('  ·  ')
     : 'no agent state directories found';
   renderSeg();
+  renderDateSeg();
   // skip re-render (which collapses expanded cards) when nothing changed
-  const fp = sourceFilter + '|' + state.sessions.map((s) => s.id + s.eventCount + (s.endedAt || '')).join('|');
+  const fp = sourceFilter + '|' + rangeFilter + '|' + customFrom + '|' + customTo + '|' + state.sessions.map((s) => s.id + s.eventCount + (s.endedAt || '')).join('|');
   if (!force && fp === lastFingerprint) return;
   lastFingerprint = fp;
   renderTree();
   renderMain();
 }
 
-// ── source switcher ──────────────────────────────────────────────
+// ── source & date switcher ───────────────────────────────────────
 function renderSeg() {
   const seg = $('#seg');
   const sources = Object.keys(state.counts).sort();
@@ -103,6 +114,26 @@ function renderSeg() {
       selected = null;
       loadState(true);
     });
+  }
+}
+
+function renderDateSeg() {
+  const dateSeg = $('#date-seg');
+  if (!dateSeg) return;
+  for (const b of dateSeg.querySelectorAll('.date-tab')) {
+    const r = b.dataset.range;
+    const isActive = r === rangeFilter;
+    b.classList.toggle('active', isActive);
+    b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+  }
+  const popover = $('#custom-date-popover');
+  if (popover) {
+    if (rangeFilter === 'custom') {
+      const fromInput = $('#date-from');
+      const toInput = $('#date-to');
+      if (fromInput && customFrom) fromInput.value = customFrom;
+      if (toInput && customTo) toInput.value = customTo;
+    }
   }
 }
 
@@ -187,7 +218,16 @@ function renderMain() {
   const t = stats.totals;
   const freshIn = Math.max(0, t.tokensIn - t.cacheRead - (t.cacheWrite || 0));
   const totalTokens = freshIn + t.tokensOut;
-  const windowLabel = stats.window.days ? `Last ${stats.window.days} days` : 'All history';
+  const rangeLabels = {
+    '5m': 'Last 5 minutes',
+    '15m': 'Last 15 minutes',
+    '30m': 'Last 30 minutes',
+    '1h': 'Last 1 hour',
+    '2h': 'Last 2 hours',
+  };
+  const windowLabel = rangeFilter !== 'all'
+    ? (rangeFilter === 'custom' ? (customFrom && customTo ? `${fmtDate(customFrom)} – ${fmtDate(customTo)}` : 'Custom date range') : (rangeLabels[rangeFilter] || rangeFilter))
+    : (stats.window.days ? `Last ${stats.window.days} days` : 'All history');
   const topModel = stats.models[0]?.name;
 
   $('#main').innerHTML = `
@@ -925,7 +965,67 @@ function animateCounts(scope) {
   }
 }
 
+function initDateFilters() {
+  const dateSeg = $('#date-seg');
+  const popover = $('#custom-date-popover');
+  if (!dateSeg) return;
+
+  for (const b of dateSeg.querySelectorAll('.date-tab')) {
+    b.addEventListener('click', (e) => {
+      const r = b.dataset.range;
+      if (r === 'custom') {
+        e.stopPropagation();
+        popover?.classList.toggle('hidden');
+        return;
+      }
+      popover?.classList.add('hidden');
+      if (rangeFilter === r) return;
+      rangeFilter = r;
+      localStorage.setItem('ov-range', rangeFilter);
+      selected = null;
+      loadState(true);
+    });
+  }
+
+  $('#date-apply')?.addEventListener('click', () => {
+    const fromVal = $('#date-from')?.value || '';
+    const toVal = $('#date-to')?.value || '';
+    customFrom = fromVal;
+    customTo = toVal;
+    rangeFilter = 'custom';
+    localStorage.setItem('ov-range', 'custom');
+    localStorage.setItem('ov-from', customFrom);
+    localStorage.setItem('ov-to', customTo);
+    popover?.classList.add('hidden');
+    selected = null;
+    loadState(true);
+  });
+
+  $('#date-clear')?.addEventListener('click', () => {
+    customFrom = '';
+    customTo = '';
+    rangeFilter = 'all';
+    if ($('#date-from')) $('#date-from').value = '';
+    if ($('#date-to')) $('#date-to').value = '';
+    localStorage.setItem('ov-range', 'all');
+    localStorage.removeItem('ov-from');
+    localStorage.removeItem('ov-to');
+    popover?.classList.add('hidden');
+    selected = null;
+    loadState(true);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (popover && !popover.classList.contains('hidden')) {
+      if (!popover.contains(e.target) && !dateSeg.contains(e.target)) {
+        popover.classList.add('hidden');
+      }
+    }
+  });
+}
+
 // ── boot ─────────────────────────────────────────────────────────
+initDateFilters();
 $('#refresh').addEventListener('click', () => loadState(true));
 $('#wrapped-btn').addEventListener('click', openWrapped);
 

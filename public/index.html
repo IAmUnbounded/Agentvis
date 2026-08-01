@@ -14,6 +14,31 @@
       <span class="eyebrow">Dashboard</span>
     </div>
     <div id="seg" role="tablist" aria-label="Agent source"></div>
+    <div id="date-seg" class="date-seg" role="tablist" aria-label="Date range filter">
+      <button role="tab" class="date-tab active" data-range="all" title="All time">All</button>
+      <button role="tab" class="date-tab" data-range="5m" title="Last 5 minutes">5m</button>
+      <button role="tab" class="date-tab" data-range="15m" title="Last 15 minutes">15m</button>
+      <button role="tab" class="date-tab" data-range="30m" title="Last 30 minutes">30m</button>
+      <button role="tab" class="date-tab" data-range="1h" title="Last 1 hour">1h</button>
+      <button role="tab" class="date-tab" data-range="2h" title="Last 2 hours">2h</button>
+      <button role="tab" class="date-tab" data-range="custom" id="custom-date-btn" title="Custom date & time range">Custom 📅</button>
+    </div>
+    <div id="custom-date-popover" class="custom-date-popover hidden">
+      <div class="custom-date-inputs">
+        <label>
+          <span>From</span>
+          <input type="datetime-local" id="date-from" />
+        </label>
+        <label>
+          <span>To</span>
+          <input type="datetime-local" id="date-to" />
+        </label>
+        <div class="custom-date-actions">
+          <button id="date-apply" class="hbtn hbtn-sm primary">Apply</button>
+          <button id="date-clear" class="hbtn hbtn-sm">Clear</button>
+        </div>
+      </div>
+    </div>
     <div id="roots">scanning…</div>
     <button id="wrapped-btn" class="hbtn" title="Your usage, as a story">✦ Wrapped</button>
     <button id="refresh" class="hbtn" title="Rescan session files">↻ Refresh</button>

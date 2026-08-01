@@ -383,11 +383,29 @@ function hermesAdapter() {
   };
 }
 
+// ── Antigravity (~/.antigravity/sessions or ANTIGRAVITY_HOME) ───────────────
+function antigravityAdapter() {
+  const root = process.env.ANTIGRAVITY_HOME
+    ? path.join(process.env.ANTIGRAVITY_HOME, 'sessions')
+    : path.join(os.homedir(), '.antigravity', 'sessions');
+  return {
+    source: 'antigravity',
+    findFiles() {
+      const found = [];
+      if (fs.existsSync(root)) {
+        for (const f of walkJsonl(root, 4)) found.push({ file: f, agent: 'antigravity' });
+      }
+      return found;
+    },
+    parseFile: ({ file, agent }) => parseClaudeCodeFile(file, agent),
+  };
+}
+
 export function makeAdapters({ explicitDir = null, sources = null } = {}) {
   // An explicit --dir points at an OpenClaw-layout state dir and disables the
   // other sources so demos/exports aren't mixed with local history.
   const all = explicitDir
     ? [openclawAdapter(explicitDir)]
-    : [openclawAdapter(null), claudeCodeAdapter(), codexAdapter(), hermesAdapter()];
+    : [openclawAdapter(null), claudeCodeAdapter(), codexAdapter(), hermesAdapter(), antigravityAdapter()];
   return sources ? all.filter((a) => sources.includes(a.source)) : all;
 }

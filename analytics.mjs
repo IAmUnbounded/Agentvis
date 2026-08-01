@@ -4,6 +4,45 @@ export const EDIT_TOOLS = new Set([
   'edit', 'write', 'notebookedit', 'multiedit', 'str_replace_editor', 'apply_patch',
 ]);
 
+export function filterSessionsByDate(sessions, { range, minutes, from, to } = {}) {
+  let fromTs = null;
+  let toTs = null;
+
+  if (range && range !== 'all' && range !== 'custom') {
+    const minsMap = { '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120 };
+    const m = minsMap[range] || (minutes ? Number(minutes) : null);
+    if (m) {
+      fromTs = Date.now() - m * 60_000;
+      toTs = Date.now();
+    }
+  } else if (minutes) {
+    fromTs = Date.now() - Number(minutes) * 60_000;
+    toTs = Date.now();
+  }
+
+  if (from) {
+    const parsedFrom = Date.parse(from);
+    if (!Number.isNaN(parsedFrom)) fromTs = parsedFrom;
+  }
+  if (to) {
+    const parsedTo = Date.parse(to);
+    if (!Number.isNaN(parsedTo)) toTs = parsedTo;
+  }
+
+  if (!fromTs && !toTs) return sessions;
+
+  return sessions.filter((s) => {
+    const start = s.startedAt ? Date.parse(s.startedAt) : null;
+    const end = s.endedAt ? Date.parse(s.endedAt) : start;
+    const sessEnd = end || (start || Date.now());
+    const sessStart = start || (end || Date.now());
+
+    if (fromTs && sessEnd < fromTs) return false;
+    if (toTs && sessStart > toTs) return false;
+    return true;
+  });
+}
+
 const CORRECTION_RE = /(?:^|\b)(?:no[,—:]?|nope|wrong|incorrect|not what i|that(?:'s| is) not|you (?:missed|ignored|changed)|actually[,—:]?|instead[,—:]?|stop[,—:]?|undo|revert|go back|don(?:'t| not)|i said|please fix that)(?:\b|$)/i;
 
 export const dayKey = (ts) => {
